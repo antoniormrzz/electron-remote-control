@@ -24,18 +24,20 @@ await fs.mkdir(packagedRemoteDirectory, { recursive: true });
 await fs.cp(remoteBuildDirectory, packagedRemoteDirectory, { recursive: true });
 
 const robotDirectory = path.dirname(require.resolve('robotjs/package.json'));
-const robotBinaryName = process.platform === 'linux' ? 'node.napi.glibc.node' : 'node.napi.node';
-const robotPrebuild = path.join(
-  robotDirectory,
-  'prebuilds',
-  `${process.platform}-${process.arch}`,
-  robotBinaryName,
-);
+const robotBinary =
+  process.platform === 'linux'
+    ? path.join(robotDirectory, 'build', 'Release', 'robotjs.node')
+    : path.join(
+        robotDirectory,
+        'prebuilds',
+        `${process.platform}-${process.arch}`,
+        'node.napi.node',
+      );
 const packagedRobotDirectory = path.join(resourcesDirectory, 'robotjs');
-await fs.access(robotPrebuild);
+await fs.access(robotBinary);
 await fs.rm(packagedRobotDirectory, { recursive: true, force: true });
 await fs.mkdir(packagedRobotDirectory, { recursive: true });
-await fs.copyFile(robotPrebuild, path.join(packagedRobotDirectory, 'node.napi.node'));
+await fs.copyFile(robotBinary, path.join(packagedRobotDirectory, 'node.napi.node'));
 
 await fs.access(iconPath);
 await fs.copyFile(iconPath, path.join(resourcesDirectory, 'icon.png'));

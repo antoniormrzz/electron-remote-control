@@ -1,0 +1,77 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -18,3 +18,3 @@
+     "test": "jasmine \"test/**/*.js\"",
+-    "install": "node-gyp-build",
++    "install": "node scripts/install.js",
+     "build:prebuild": "prebuildify --napi --name node.napi --strip",
+diff --git a/scripts/install.js b/scripts/install.js
+new file mode 100644
+--- /dev/null
++++ b/scripts/install.js
+@@ -0,0 +1,5 @@
++if (process.platform === 'linux') {
++  // The upstream prebuild does not include relative XTest motion.
++  process.env.npm_config_build_from_source = 'true';
++}
++require('node-gyp-build/bin.js');
+diff --git a/src/mouse.h b/src/mouse.h
+--- a/src/mouse.h
++++ b/src/mouse.h
+@@ -69,1 +69,4 @@
+ void moveMouse(MMSignedPoint point);
++#ifdef USE_X11
++bool moveMouseRelative(int dx, int dy);
++#endif
+diff --git a/src/mouse.c b/src/mouse.c
+--- a/src/mouse.c
++++ b/src/mouse.c
+@@ -121,2 +121,14 @@
++#ifdef USE_X11
++bool moveMouseRelative(int dx, int dy)
++{
++    Display *display = XGetMainDisplay();
++    if (!display || !XTestFakeRelativeMotionEvent(display, dx, dy, CurrentTime)) {
++        return false;
++    }
++    XFlush(display);
++    return true;
++}
++#endif
++
+ void updateScreenMetrics()
+ {
+diff --git a/src/robotjs.cc b/src/robotjs.cc
+--- a/src/robotjs.cc
++++ b/src/robotjs.cc
+@@ -1809,2 +1809,13 @@
+ Napi::Object InitAll(Napi::Env env, Napi::Object exports)
+ {
++#ifdef USE_X11
++    exports.Set("moveMouseRelative", Napi::Function::New(env, [](const Napi::CallbackInfo& info) {
++        if (info.Length() != 2 || !info[0].IsNumber() || !info[1].IsNumber()) {
++            throw Napi::TypeError::New(info.Env(), "Expected two numeric pointer deltas");
++        }
++        if (!moveMouseRelative(info[0].As<Napi::Number>().Int32Value(),
++                               info[1].As<Napi::Number>().Int32Value())) {
++            throw Napi::Error::New(info.Env(), "XTest relative pointer motion unavailable");
++        }
++    }));
++#endif
+diff --git a/index.d.ts b/index.d.ts
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -87,2 +87,4 @@
+ export function updateScreenMetrics() : void
++/** Linux X11/XWayland only. */
++export function moveMouseRelative(dx: number, dy: number): void
+ export function moveMouse(x: number, y: number) : void
+diff --git a/src/xdisplay.c b/src/xdisplay.c
+--- a/src/xdisplay.c
++++ b/src/xdisplay.c
+@@ -1,3 +1,4 @@
+ #include "xdisplay.h"
+ #include <stdio.h> /* For fputs() */
++#include <string.h> /* For strdup() */
+ #include <stdlib.h> /* For atexit() */

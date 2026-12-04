@@ -12,6 +12,8 @@ Use the Node.js version pinned in [`.nvmrc`](../.nvmrc). With nvm, run `nvm inst
 
 Install the repository's required package manager and dependencies:
 
+Linux source builds compile RobotJS with relative XTest pointer support. On Ubuntu or Debian, install `build-essential`, `python3`, `libx11-dev`, and `libxtst-dev` before running `pnpm install`.
+
 ```sh
 corepack enable pnpm
 pnpm install
@@ -119,7 +121,7 @@ The DEB and RPM files are not distributed through a signed package repository. I
 
 Install the local DEB with APT or the local RPM with DNF so the package manager resolves dependencies. Both require the XTest runtime library (`libxtst6` on Debian and Ubuntu, `libXtst` on Fedora) for input control. Both recommend `pulseaudio-utils` for reading system volume and `playerctl` for reading playback status. System volume also needs a PulseAudio server or PipeWire's PulseAudio compatibility service. The media buttons work with or without these optional tools.
 
-Linux media controls and the touchpad use X11. Some Wayland desktops prompt for permission to accept XWayland input, but that does not guarantee pointer movement in native Wayland apps.
+Linux touchpad swipes send relative XTest motion on the same connection as mouse buttons and scrolling. On GNOME Wayland, approve the remote-control prompt if it appears. Desktop-wide input depends on XWayland and the compositor supporting emulated input.
 
 For clipboard sharing on Wayland, focus the Electremote window before requesting a transfer. For example, copy in Firefox, then switch to Electremote before asking the remote to fetch it. For the other direction, focus Electremote for the transfer, then switch to the destination app and paste. The remote-control permission prompt does not grant background clipboard access.
 

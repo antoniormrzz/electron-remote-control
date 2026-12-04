@@ -74,7 +74,7 @@ jobs:
           node-version-file: .nvmrc
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install --yes fakeroot rpm
+        run: sudo apt-get update && sudo apt-get install --yes fakeroot rpm libx11-dev libxtst-dev xvfb xauth
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Check formatting
@@ -92,6 +92,9 @@ jobs:
       - name: Verify RobotJS resource
         shell: bash
         run: test -f "apps/desktop/resources/robotjs/node.napi.node"
+      - name: Verify Linux touchpad motion on a virtual display
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node apps/desktop/test/linux-pointer-smoke.cjs
       - name: Verify release artifacts
         shell: bash
         env:

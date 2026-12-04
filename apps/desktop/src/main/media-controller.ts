@@ -125,6 +125,11 @@ export class MediaController {
     try {
       switch (request.type) {
         case 'pointer-move': {
+          if (process.platform === 'linux') {
+            // XTest preserves the button state for drags on the same connection.
+            this.robot.moveMouseRelative(request.x, request.y);
+            break;
+          }
           const position = this.robot.getMousePos();
           const x = position.x + request.x;
           const y = position.y + request.y;
