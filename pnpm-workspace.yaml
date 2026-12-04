@@ -19,10 +19,13 @@ overrides:
   '@electron/get>undici': 7.30.2
   '@electron/rebuild>node-gyp': 13.1.0
   'appdmg>image-size': 2.2.0
+  'cross-spawn@<7.1.0': 7.1.0
   'electron-installer-common>@electron/asar': 4.3.4
   'electron-installer-common>glob': 14.0.6
   'express>body-parser': 2.4.0
+  'node-gyp>tar': 8.0.2
   'qs@6.16.0': 6.17.1
+  'terser@<5.51.3': 5.51.3
   'zod@4.5.4': 4.6.7
 patchedDependencies:
   appdmg@0.6.6: patches/appdmg@0.6.6.patch
