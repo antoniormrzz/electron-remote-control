@@ -30,3 +30,4 @@ overrides:
 patchedDependencies:
   appdmg@0.6.6: patches/appdmg@0.6.6.patch
   electron-installer-common@0.10.4: patches/electron-installer-common@0.10.4.patch
+  node-gyp@13.1.0: patches/node-gyp@13.1.0.patch

@@ -197,6 +197,7 @@ overrides:
 patchedDependencies:
   appdmg@0.6.6: b79de5cc1695d87f92549dfb4d17f7e5b17aebb2802c5c18b8180f41eadbcf67
   electron-installer-common@0.10.4: a1162965c2926222b9da2b924e0524785cd9b9c20d8a4775bf8a3900d1dc7af0
+  node-gyp@13.1.0: 2b5de53f546ffe1c00986c5523b820cc123a8bb8450d5a3b1d8cc76f0bee7b19
 
 importers:
 
@@ -295,7 +296,7 @@ importers:
         version: 45.5.0(supports-color@8.1.1)
       node-gyp:
         specifier: 13.1.0
-        version: 13.1.0
+        version: 13.1.0(patch_hash=2b5de53f546ffe1c00986c5523b820cc123a8bb8450d5a3b1d8cc76f0bee7b19)
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@24.19.4)
@@ -2771,7 +2772,7 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       node-abi: 4.43.0
       node-api-version: 0.2.1
-      node-gyp: 13.1.0
+      node-gyp: 13.1.0(patch_hash=2b5de53f546ffe1c00986c5523b820cc123a8bb8450d5a3b1d8cc76f0bee7b19)
       read-binary-file-arch: 1.0.6(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
@@ -4103,7 +4104,7 @@ snapshots:
 
   node-gyp-build@4.8.4: {}
 
-  node-gyp@13.1.0:
+  node-gyp@13.1.0(patch_hash=2b5de53f546ffe1c00986c5523b820cc123a8bb8450d5a3b1d8cc76f0bee7b19):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3

@@ -1,0 +1,33 @@
+diff --git a/lib/install.js b/lib/install.js
+--- a/lib/install.js
++++ b/lib/install.js
+@@ -226,17 +226,23 @@ async function install (gyp, argv) {
++            // tar 8 extracts from a file or input instead of acting as a writable stream.
++            const downloadedTarPath = path.join(tarExtractDir, 'node-headers.tar.gz')
++
+             await pipeline(
+               res.body,
+               // content checksum
+               new ShaSum((_, checksum) => {
+                 const filename = path.basename(release.tarballUrl).trim()
+                 contentShasums[filename] = checksum
+                 log.verbose('content checksum', filename, checksum)
+               }),
+-              tar.extract({
+-                strip: 1,
+-                cwd: tarExtractDir,
+-                filter: isValid,
+-                onwarn
+-              })
++              createWriteStream(downloadedTarPath)
+             )
++            await tar.extract({
++              file: downloadedTarPath,
++              strip: 1,
++              cwd: tarExtractDir,
++              filter: isValid,
++              onwarn
++            })
++            await fs.unlink(downloadedTarPath)
+           } catch (err) {
+           // something went wrong downloading the tarball?
