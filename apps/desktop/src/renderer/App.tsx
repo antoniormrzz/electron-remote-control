@@ -50,17 +50,27 @@ export function App() {
     }
 
     let active = true;
+    let receivedUpdate = false;
     const unsubscribe = api.onHostSnapshot((nextSnapshot) => {
       if (active) {
+        receivedUpdate = true;
         setSnapshot(nextSnapshot);
       }
     });
 
-    void api.getHostSnapshot().then((nextSnapshot) => {
-      if (active) {
-        setSnapshot(nextSnapshot);
-      }
-    });
+    void api
+      .getHostSnapshot()
+      .then((nextSnapshot) => {
+        if (active && !receivedUpdate) {
+          setSnapshot(nextSnapshot);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Unable to read the Electremote host status.', error);
+        if (active && !receivedUpdate) {
+          setSnapshot({ status: 'error', message: 'Could not read the Electremote host status.' });
+        }
+      });
 
     return () => {
       active = false;
@@ -96,7 +106,7 @@ export function App() {
     setBusy(true);
     setAdapterError(false);
     try {
-      setSnapshot(await window.electremote.refreshNetworkInterfaces());
+      await window.electremote.refreshNetworkInterfaces();
     } catch (error) {
       console.error('Unable to refresh the network adapters.', error);
       setAdapterError(true);
@@ -113,7 +123,7 @@ export function App() {
     setBusy(true);
     setAdapterError(false);
     try {
-      setSnapshot(await window.electremote.selectNetworkInterface(id));
+      await window.electremote.selectNetworkInterface(id);
     } catch (error) {
       console.error('Unable to save the network adapter selection.', error);
       setAdapterError(true);
@@ -150,11 +160,10 @@ export function App() {
       if (!window.electremote) {
         throw new Error('Desktop controls are unavailable.');
       }
-      const next = await window.electremote.changePort(port);
-      setSnapshot(next);
-      if (next.status === 'online') {
+      const activePort = await window.electremote.changePort(port);
+      if (activePort !== null) {
         setPortDraft(null);
-        setSettingsFeedback({ message: `Host is running on port ${next.port}.`, error: false });
+        setSettingsFeedback({ message: `Host is running on port ${activePort}.`, error: false });
       }
     } catch (error) {
       console.error('Unable to change the host port.', error);
@@ -175,7 +184,7 @@ export function App() {
       if (!window.electremote) {
         throw new Error('Desktop controls are unavailable.');
       }
-      setSnapshot(await window.electremote.resetPairedDevices());
+      await window.electremote.resetPairedDevices();
       setSettingsFeedback({ message: 'Paired devices reset.', error: false });
     } catch (error) {
       console.error('Unable to reset paired devices.', error);
@@ -193,7 +202,7 @@ export function App() {
         throw new Error('Invalid control mode selection.');
       }
 
-      setSnapshot(await window.electremote.selectControlMode(mode));
+      await window.electremote.selectControlMode(mode);
     } catch (error) {
       console.error('Unable to change Electremote control mode.', error);
       setControlModeError(true);
@@ -219,7 +228,7 @@ export function App() {
         keyboard: setKeyboardEnabled,
         clipboard: setClipboardEnabled,
       };
-      setSnapshot(await update[input](enabled));
+      await update[input](enabled);
     } catch (error) {
       console.error(`Unable to change the ${input} setting.`, error);
       setInputError(input);

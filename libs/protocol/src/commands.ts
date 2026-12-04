@@ -29,6 +29,25 @@ export type ControlResult =
       error: ControlError;
     };
 
+export interface WatchMediaStatusRequest {
+  type: 'watch-media-status';
+  watching: boolean;
+}
+
+export interface SystemVolume {
+  level: number;
+  muted: boolean;
+}
+
+export type PlaybackStatus = 'playing' | 'paused' | 'stopped';
+
+export interface MediaStatus {
+  type: 'media-status';
+  enabled: boolean;
+  volume: SystemVolume | null;
+  playback: PlaybackStatus | null;
+}
+
 export type PointerRequest =
   | { type: 'pointer-move'; x: number; y: number }
   | { type: 'pointer-scroll'; steps: number }
@@ -121,6 +140,28 @@ export function isControlResult(value: unknown): value is ControlResult {
       (value.error === 'permission-required' ||
         value.error === 'execution-failed' ||
         value.error === 'busy'))
+  );
+}
+
+export function isWatchMediaStatusRequest(value: unknown): value is WatchMediaStatusRequest {
+  return (
+    isRecord(value) && value.type === 'watch-media-status' && typeof value.watching === 'boolean'
+  );
+}
+
+export function isMediaStatus(value: unknown): value is MediaStatus {
+  if (!isRecord(value) || value.type !== 'media-status' || typeof value.enabled !== 'boolean') {
+    return false;
+  }
+  const { volume, playback } = value;
+  return (
+    (volume === null ||
+      (isRecord(volume) &&
+        typeof volume.level === 'number' &&
+        Number.isSafeInteger(volume.level) &&
+        volume.level >= 0 &&
+        typeof volume.muted === 'boolean')) &&
+    (playback === null || playback === 'playing' || playback === 'paused' || playback === 'stopped')
   );
 }
 

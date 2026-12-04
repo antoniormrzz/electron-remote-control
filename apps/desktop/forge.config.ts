@@ -11,6 +11,12 @@ import { VitePlugin } from '@electron-forge/plugin-vite';
 const desktopDirectory = path.dirname(fileURLToPath(import.meta.url));
 const assetsDirectory = path.join(desktopDirectory, 'assets');
 const description = 'Control desktop media playback from another device on the same local network.';
+const mediaStatusPackages = ['pulseaudio-utils', 'playerctl'];
+// The stock RPM spec has no Recommends field. The installer forwards these options to our spec.
+const rpmMediaOptions = {
+  recommends: mediaStatusPackages,
+  specTemplate: path.join(assetsDirectory, 'electremote.spec.ejs'),
+};
 
 const config: ForgeConfig = {
   packagerConfig: {
@@ -18,7 +24,12 @@ const config: ForgeConfig = {
     appBundleId: 'com.antoniormrzz.electremote',
     appCopyright: 'Copyright (c) 2020-2026 Antonio Ramirez',
     asar: true,
-    extraResource: ['resources/remote', 'resources/robotjs', 'resources/icon.png'],
+    extraResource: [
+      'resources/remote',
+      'resources/robotjs',
+      'resources/icon.png',
+      ...(process.platform === 'linux' ? [] : ['resources/media-status']),
+    ],
     icon: path.join(assetsDirectory, 'icon'),
     name: 'Electremote',
     osxSign: {
@@ -52,6 +63,7 @@ const config: ForgeConfig = {
         options: {
           categories: ['AudioVideo', 'Utility'],
           bin: 'Electremote',
+          depends: ['libxtst6'],
           description,
           genericName: 'Media Remote Control',
           homepage: 'https://github.com/antoniormrzz/electron-remote-control',
@@ -60,6 +72,7 @@ const config: ForgeConfig = {
           name: 'electremote',
           productDescription: description,
           productName: 'Electremote',
+          recommends: mediaStatusPackages,
           section: 'utils',
         },
       },
@@ -68,6 +81,7 @@ const config: ForgeConfig = {
     new MakerRpm(
       {
         options: {
+          ...rpmMediaOptions,
           categories: ['AudioVideo', 'Utility'],
           bin: 'Electremote',
           description,
@@ -78,6 +92,7 @@ const config: ForgeConfig = {
           name: 'electremote',
           productDescription: description,
           productName: 'Electremote',
+          requires: ['(libXtst or libXtst6)'],
         },
       },
       ['linux'],

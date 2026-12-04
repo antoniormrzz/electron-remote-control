@@ -77,6 +77,8 @@ Connect the phone and desktop to the same local network, then scan the current Q
 
 Electremote saves its port and paired browsers across restarts. If the port is occupied, the desktop reports the conflict instead of choosing another port. Use **Settings** to change it or reset all pairings. Pairings expire after one year or if you clear the browser's site data. A change to the computer's IP address still requires a new bookmark and QR scan.
 
+In **Media keys** mode, the phone shows system volume for outputs that report a level. Playback status is available for Windows media sessions and the player selected by `playerctl` on Linux. macOS reports volume through Core Audio and uses a neutral play/pause button.
+
 To start Electremote at desktop login, enable **Start at login** in Settings in a packaged build. If the OS asks for approval, allow the login item in your system settings. On Windows, the startup entry points to the extracted app: if you move it or replace it with a new copy in a different folder, enable the option from that copy.
 
 Use Electremote on a trusted local network. Anyone with an unused pairing link can pair, and the connection uses local HTTP. Don't forward the app's port to the internet.
@@ -92,6 +94,8 @@ If macOS reports **No mountable file systems**, the disk image failed to mount; 
 Only continue when the file came from this repository's GitHub Release and its checksum matches. In Finder, Control-click Electremote, choose **Open**, then confirm **Open**. Depending on the macOS version, you can also approve the blocked application under **System Settings > Privacy & Security**.
 
 Electremote needs permission to send media-control keystrokes. If the desktop app shows **Allow Electremote to control media**, go to **System Settings > Privacy & Security** and enable Electremote under **Device Control and Data Access** or **Accessibility**, depending on your version of macOS. Grant permission to the copy in Applications, not a copy on a mounted disk image.
+
+Electremote retries the permission check every five seconds while waiting for access. After access is granted, Electremote remembers it until you quit the app. If you revoke access, quit and reopen Electremote to refresh the status shown in the app.
 
 After an update, macOS may still show the old permission entry as enabled even though it no longer matches the new app. If that happens, quit Electremote, remove its old entry from the permission list, add the current copy from Applications, and reopen it. Ad hoc signing cannot carry permissions across different builds.
 
@@ -112,6 +116,8 @@ Removing this warning requires a paid code-signing certificate or an eligible cl
 ### Linux
 
 The DEB and RPM files are not distributed through a signed package repository. Install them only after verifying their source and checksum.
+
+Install the local DEB with APT or the local RPM with DNF so the package manager resolves dependencies. Both require the XTest runtime library (`libxtst6` on Debian and Ubuntu, `libXtst` on Fedora) for input control. Both recommend `pulseaudio-utils` for reading system volume and `playerctl` for reading playback status. System volume also needs a PulseAudio server or PipeWire's PulseAudio compatibility service. The media buttons work with or without these optional tools.
 
 Linux media controls and the touchpad use X11. Some Wayland desktops prompt for permission to accept XWayland input, but that does not guarantee pointer movement in native Wayland apps.
 

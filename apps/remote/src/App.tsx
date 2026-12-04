@@ -4,6 +4,7 @@ import {
   FastForward,
   LoaderCircle,
   Pause,
+  Play,
   Rewind,
   Volume1,
   Volume2,
@@ -31,6 +32,7 @@ const COMMAND_DETAILS = {
 } satisfies Record<ControlCommand, CommandDetails>;
 
 export function App() {
+  const [view, setView] = useState<'media' | 'touchpad' | 'keyboard' | 'clipboard'>('media');
   const {
     state: connectionState,
     pendingCommands,
@@ -38,12 +40,14 @@ export function App() {
     pointerHolding,
     keyboard,
     clipboardEnabled,
+    mediaStatus,
     sendControl,
     sendPointer,
     sendKeyboard,
-  } = useHostConnection();
-  const [view, setView] = useState<'media' | 'touchpad' | 'keyboard' | 'clipboard'>('media');
+  } = useHostConnection(view === 'media');
   const connected = connectionState === 'connected';
+  const activeMedia = connected && mediaStatus?.enabled ? mediaStatus : null;
+  const playback = activeMedia?.playback ?? null;
   const touchpadAvailable = connected && pointerEnabled;
   const activeKeyboard = connected && keyboard?.enabled ? keyboard : null;
   const touchpadVisible = touchpadAvailable && view === 'touchpad';
@@ -116,7 +120,10 @@ export function App() {
           <section className="control-pad" aria-label="Media controls">
             {CONTROL_COMMANDS.map((command) => {
               const details = COMMAND_DETAILS[command];
-              const Icon = details.icon;
+              const playPause = command === 'play-pause';
+              const Icon = playPause && playback && playback !== 'playing' ? Play : details.icon;
+              const label =
+                playPause && playback ? (playback === 'playing' ? 'Pause' : 'Play') : details.label;
 
               return (
                 <button
@@ -127,11 +134,32 @@ export function App() {
                   aria-busy={pendingCommands.has(command)}
                   onClick={() => sendControl(command)}
                 >
-                  <Icon aria-hidden="true" size={28} strokeWidth={1.9} />
-                  <span>{details.label}</span>
+                  {playPause && activeMedia && !playback ? (
+                    <span className="play-pause-symbol" aria-hidden="true">
+                      <Play size={20} />
+                      <Pause size={20} />
+                    </span>
+                  ) : (
+                    <Icon aria-hidden="true" size={28} strokeWidth={1.9} />
+                  )}
+                  <span>{label}</span>
                 </button>
               );
             })}
+            {activeMedia?.volume && (
+              <div className="system-volume">
+                <span>System volume</span>
+                <meter
+                  aria-label="System volume"
+                  max={Math.max(100, activeMedia.volume.level)}
+                  value={activeMedia.volume.level}
+                />
+                <span>
+                  {activeMedia.volume.muted ? 'Muted · ' : ''}
+                  {activeMedia.volume.level}%
+                </span>
+              </div>
+            )}
           </section>
         )}
       </div>

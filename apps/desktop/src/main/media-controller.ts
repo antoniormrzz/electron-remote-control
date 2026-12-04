@@ -46,6 +46,7 @@ export class MediaController {
   private status: ControlStatus = 'unavailable';
   private controlMode: ControlMode = 'keyboard';
   private permissionRequested = false;
+  private accessibilityGranted = false;
 
   public constructor(private readonly packagedBinaryPath?: string) {}
 
@@ -74,21 +75,19 @@ export class MediaController {
       return this.status;
     }
 
-    if (process.platform !== 'darwin') {
+    if (process.platform !== 'darwin' || this.accessibilityGranted) {
       this.status = 'ready';
       return this.status;
     }
 
-    if (
-      requestPermission &&
-      !this.permissionRequested &&
-      this.robot.getAccessibilityPermission() === false
-    ) {
+    let trusted = this.robot.getAccessibilityPermission();
+    if (requestPermission && !this.permissionRequested && trusted === false) {
       this.permissionRequested = true;
-      this.robot.requestAccessibilityPermission();
+      trusted = this.robot.requestAccessibilityPermission();
     }
 
-    this.status = this.robot.getAccessibilityPermission() ? 'ready' : 'permission-required';
+    this.accessibilityGranted = trusted === true;
+    this.status = this.accessibilityGranted ? 'ready' : 'permission-required';
     return this.status;
   }
 
@@ -97,7 +96,7 @@ export class MediaController {
       return { ok: false, error: 'execution-failed' };
     }
 
-    if (this.refreshStatus() !== 'ready') {
+    if (this.status === 'permission-required' || this.refreshStatus() !== 'ready') {
       return { ok: false, error: 'permission-required' };
     }
 
@@ -111,11 +110,15 @@ export class MediaController {
     }
   }
 
+  public refreshPointerScreenMetrics(): void {
+    this.robot?.updateScreenMetrics();
+  }
+
   public executePointer(
     request: Exclude<PointerRequest, { type: 'pointer-hold' }>,
     dragging: boolean,
   ): boolean {
-    if (!this.robot || this.refreshStatus() !== 'ready') {
+    if (!this.robot || this.status !== 'ready') {
       return false;
     }
 
@@ -151,7 +154,7 @@ export class MediaController {
   }
 
   public setPointerHold(held: boolean): boolean {
-    if (!this.robot || (held && this.refreshStatus() !== 'ready')) {
+    if (!this.robot || (held && this.status !== 'ready')) {
       return false;
     }
 
@@ -180,7 +183,7 @@ export class MediaController {
     if (!robot) {
       return 'execution-failed';
     }
-    if (this.refreshStatus() !== 'ready') {
+    if (this.status === 'permission-required' || this.refreshStatus() !== 'ready') {
       return 'permission-required';
     }
 
@@ -197,7 +200,7 @@ export class MediaController {
           // Keep the native pacing without making RobotJS sleep on Electron's main thread.
           await delay(KEYBOARD_CHARACTER_INTERVAL_MS, undefined, { signal });
         }
-        return this.refreshStatus() === 'ready' ? null : 'permission-required';
+        return null;
       }
 
       const modifiers = [...action.modifiers];

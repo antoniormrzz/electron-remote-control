@@ -2,13 +2,19 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import type { Server } from 'node:http';
 import path from 'node:path';
-import { isControlRequest, isKeyboardRequest, isPointerRequest } from '@electremote/protocol';
+import {
+  isControlRequest,
+  isKeyboardRequest,
+  isPointerRequest,
+  isWatchMediaStatusRequest,
+} from '@electremote/protocol';
 import type {
   ClipboardStatus,
   ControlResult,
   KeyboardRequest,
   KeyboardResult,
   KeyboardStatus,
+  MediaStatus,
   PointerRequest,
   PointerStatus,
 } from '@electremote/protocol';
@@ -19,6 +25,7 @@ import { createClipboardRouter } from './clipboard-router';
 import type { TextClipboard } from './clipboard-router';
 import type { HostSettingsStore } from './host-settings';
 import type { MediaController } from './media-controller';
+import type { WatchSystemMedia } from './system-media';
 import { listNetworkInterfaces, selectPreferredInterface } from './network-interfaces';
 
 const COOKIE_NAME = 'electremote_session';
@@ -27,6 +34,12 @@ const PERMISSION_RECHECK_INTERVAL_MS = 5_000;
 const MAX_POINTER_MESSAGES_PER_SECOND = 60;
 const POINTER_HOLD_TIMEOUT_MS = 3_000;
 const KEYBOARD_COOLDOWN_MS = 100;
+const MEDIA_STATUS_OFF: MediaStatus = {
+  type: 'media-status',
+  enabled: false,
+  volume: null,
+  playback: null,
+};
 
 type SnapshotListener = (snapshot: HostSnapshot) => void;
 
@@ -61,6 +74,9 @@ export class HostServer {
   private pairingToken = randomBytes(24).toString('base64url');
   private readonly listeners = new Set<SnapshotListener>();
   private readonly socketHealth = new Map<WebSocket, boolean>();
+  private readonly mediaWatchers = new Map<WebSocket, string | undefined>();
+  private mediaStatus = MEDIA_STATUS_OFF;
+  private stopWatchingMedia: (() => void) | undefined;
   private interfaces = listNetworkInterfaces();
   private selectedInterface = selectPreferredInterface(this.interfaces);
   private snapshot: HostSnapshot = { status: 'starting' };
@@ -87,6 +103,7 @@ export class HostServer {
     private readonly mediaController: MediaController,
     private readonly clipboard: TextClipboard,
     private readonly settings: HostSettingsStore,
+    private readonly watchSystemMedia?: WatchSystemMedia,
   ) {}
 
   public getSnapshot(): HostSnapshot {
@@ -147,6 +164,7 @@ export class HostServer {
 
   public resetPairedDevices(): HostSnapshot {
     this.settings.resetSessions();
+    this.clearMediaWatchers();
     this.keyboardTask?.controller.abort();
     this.pairingToken = randomBytes(24).toString('base64url');
     this.clipboardAccessVersion++;
@@ -197,6 +215,7 @@ export class HostServer {
   public selectControlMode(mode: ControlMode): HostSnapshot {
     this.settings.setControlMode(mode);
     this.mediaController.setControlMode(mode);
+    this.updateMediaWatcher();
     return this.publishOnlineSnapshot();
   }
 
@@ -234,6 +253,12 @@ export class HostServer {
 
   public refreshControlStatus(): HostSnapshot {
     const status = this.mediaController.refreshStatus();
+    return this.publishControlStatusIfChanged(status);
+  }
+
+  private publishControlStatusIfChanged(
+    status: ReturnType<MediaController['getStatus']>,
+  ): HostSnapshot {
     return this.snapshot.status === 'online' && this.snapshot.controlStatus !== status
       ? this.publishOnlineSnapshot()
       : this.snapshot;
@@ -263,6 +288,7 @@ export class HostServer {
     this.pointerBlocked = false;
     this.keyboardBlocked = false;
     this.stopPermissionRecheck();
+    this.clearMediaWatchers();
 
     if (this.heartbeat) {
       clearInterval(this.heartbeat);
@@ -477,6 +503,21 @@ export class HostServer {
           return;
         }
 
+        if (isWatchMediaStatusRequest(value)) {
+          if (value.watching && !this.mediaWatchers.has(socket)) {
+            const previous = this.mediaStatus;
+            this.mediaWatchers.set(socket, sessionToken);
+            this.updateMediaWatcher();
+            if (this.mediaStatus === previous) {
+              this.sendMediaStatus(socket, sessionToken, previous);
+            }
+          } else if (!value.watching && this.mediaWatchers.delete(socket)) {
+            this.sendMediaStatus(socket, sessionToken, MEDIA_STATUS_OFF);
+            this.updateMediaWatcher();
+          }
+          return;
+        }
+
         if (isPointerRequest(value)) {
           if (value.type === 'pointer-hold' && value.action === 'release') {
             if (this.pointerHold?.socket === socket) {
@@ -540,10 +581,13 @@ export class HostServer {
               error: execution.error,
             };
         socket.send(JSON.stringify(result));
-        this.publishOnlineSnapshot();
+        this.publishControlStatusIfChanged(this.mediaController.getStatus());
       });
       socket.on('close', () => {
         this.socketHealth.delete(socket);
+        if (this.mediaWatchers.delete(socket)) {
+          this.updateMediaWatcher();
+        }
         if (this.keyboardTask?.socket === socket) {
           this.keyboardTask.controller.abort();
         }
@@ -610,8 +654,7 @@ export class HostServer {
 
     if (request.type === 'pointer-hold') {
       if (hold) {
-        this.refreshControlStatus();
-        this.pointerHold?.timeout.refresh();
+        hold.timeout.refresh();
       } else if (request.action === 'start') {
         if (!this.mediaController.setPointerHold(true)) {
           this.pausePointerAfterFailure();
@@ -770,6 +813,54 @@ export class HostServer {
   private sendClipboardStatus(socket: WebSocket): void {
     if (socket.readyState === WebSocket.OPEN) {
       const status: ClipboardStatus = { type: 'clipboard-status', enabled: this.clipboardEnabled };
+      socket.send(JSON.stringify(status));
+    }
+  }
+
+  private updateMediaWatcher(): void {
+    const enabled =
+      this.mediaController.getControlMode() === 'media-keys' && this.mediaWatchers.size > 0;
+    if (enabled === this.mediaStatus.enabled) {
+      return;
+    }
+
+    if (enabled) {
+      this.publishMediaStatus({ ...MEDIA_STATUS_OFF, enabled: true });
+      this.stopWatchingMedia = this.watchSystemMedia?.((reading) => {
+        if (this.mediaStatus.enabled) {
+          this.publishMediaStatus({ ...this.mediaStatus, ...reading });
+        }
+      });
+    } else {
+      this.stopWatchingMedia?.();
+      this.stopWatchingMedia = undefined;
+      this.publishMediaStatus(MEDIA_STATUS_OFF);
+    }
+  }
+
+  private clearMediaWatchers(): void {
+    this.mediaWatchers.clear();
+    this.updateMediaWatcher();
+  }
+
+  private publishMediaStatus(status: MediaStatus): void {
+    const previous = this.mediaStatus;
+    if (
+      status.enabled === previous.enabled &&
+      status.playback === previous.playback &&
+      status.volume?.level === previous.volume?.level &&
+      status.volume?.muted === previous.volume?.muted
+    ) {
+      return;
+    }
+    this.mediaStatus = status;
+    for (const [socket, token] of this.mediaWatchers) {
+      this.sendMediaStatus(socket, token, status);
+    }
+  }
+
+  private sendMediaStatus(socket: WebSocket, token: string | undefined, status: MediaStatus): void {
+    if (socket.readyState === WebSocket.OPEN && this.settings.acceptsSession(token)) {
       socket.send(JSON.stringify(status));
     }
   }

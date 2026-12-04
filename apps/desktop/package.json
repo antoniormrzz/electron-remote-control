@@ -13,8 +13,8 @@
   "license": "MIT",
   "main": ".vite/build/main.cjs",
   "scripts": {
-    "start": "electron-forge start",
-    "dev:host": "electron-forge start",
+    "start": "node scripts/build-media-status.mjs --optional && electron-forge start",
+    "dev:host": "node scripts/build-media-status.mjs --optional && electron-forge start",
     "build": "vite build --config vite.main.config.mts && vite build --config vite.preload.config.mts && vite build --config vite.renderer.config.mts",
     "lint": "eslint src forge.config.ts *.config.mts",
     "typecheck": "tsc --build",

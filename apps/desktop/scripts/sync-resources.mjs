@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import './build-media-status.mjs';
 
 const require = createRequire(import.meta.url);
 const desktopDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

@@ -50,14 +50,14 @@ export type LoginStartupStatus = 'enabled' | 'disabled' | 'requires-approval' | 
 export interface ElectremoteApi {
   getHostSnapshot(): Promise<HostSnapshot>;
   onHostSnapshot(callback: (snapshot: HostSnapshot) => void): () => void;
-  refreshNetworkInterfaces(): Promise<HostSnapshot>;
-  selectNetworkInterface(id: string): Promise<HostSnapshot>;
-  selectControlMode(mode: ControlMode): Promise<HostSnapshot>;
-  setPointerEnabled(enabled: boolean): Promise<HostSnapshot>;
-  setKeyboardEnabled(enabled: boolean): Promise<HostSnapshot>;
-  setClipboardEnabled(enabled: boolean): Promise<HostSnapshot>;
-  changePort(port: number): Promise<HostSnapshot>;
-  resetPairedDevices(): Promise<HostSnapshot>;
+  refreshNetworkInterfaces(): Promise<void>;
+  selectNetworkInterface(id: string): Promise<void>;
+  selectControlMode(mode: ControlMode): Promise<void>;
+  setPointerEnabled(enabled: boolean): Promise<void>;
+  setKeyboardEnabled(enabled: boolean): Promise<void>;
+  setClipboardEnabled(enabled: boolean): Promise<void>;
+  changePort(port: number): Promise<number | null>;
+  resetPairedDevices(): Promise<void>;
   copyHostUrl(): Promise<boolean>;
   copyPairingUrl(): Promise<boolean>;
   getLoginStartup(): Promise<LoginStartupStatus>;

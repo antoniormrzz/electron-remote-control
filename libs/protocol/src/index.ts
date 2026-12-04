@@ -22,8 +22,10 @@ export {
   isKeyboardResult,
   isKeyboardStatus,
   isKeyboardTextSupported,
+  isMediaStatus,
   isPointerRequest,
   isPointerStatus,
+  isWatchMediaStatusRequest,
 } from './commands';
 export type {
   ControlCommand,
@@ -37,6 +39,10 @@ export type {
   KeyboardResult,
   KeyboardStatus,
   KeyboardTextSupport,
+  MediaStatus,
+  PlaybackStatus,
   PointerRequest,
   PointerStatus,
+  SystemVolume,
+  WatchMediaStatusRequest,
 } from './commands';

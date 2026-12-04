@@ -173,6 +173,20 @@ jobs:
           rpm="$(find apps/desktop/out/make/rpm -type f -name '*.rpm' -print -quit)"
           test "$(dpkg-deb -f "$deb" Architecture)" = "$deb_arch"
           test "$(rpm -qp --qf '%{ARCH}' "$rpm")" = "$rpm_arch"
+          deb_depends="$(dpkg-deb -f "$deb" Depends | tr ',' '\n')"
+          deb_recommends="$(dpkg-deb -f "$deb" Recommends | tr ',' '\n')"
+          rpm_requires="$(rpm -qp --requires "$rpm")"
+          rpm_recommends="$(rpm -qp --recommends "$rpm")"
+          grep -Eq '^ *libxtst6 *$' <<< "$deb_depends"
+          grep -Eq '(^|[ (])libXtst([ )]|$)' <<< "$rpm_requires"
+          for package in pulseaudio-utils playerctl; do
+            grep -Eq "^ *$package *$" <<< "$deb_recommends"
+            grep -Fxq "$package" <<< "$rpm_recommends"
+            if grep -Eq "^ *$package *$" <<< "$deb_depends" || grep -Fxq "$package" <<< "$rpm_requires"; then
+              echo "$package should be recommended, not required." >&2
+              exit 1
+            fi
+          done
           dpkg-deb --fsys-tarfile "$deb" | tar -tf - | grep -E '/resources/robotjs/node\.napi\.node$'
           rpm -qpl "$rpm" | grep -E '/resources/robotjs/node\.napi\.node$'
       - name: Upload release artifacts

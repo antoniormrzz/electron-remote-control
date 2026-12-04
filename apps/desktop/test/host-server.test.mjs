@@ -42,7 +42,7 @@ async function createHostFixture(
   });
   return {
     settingsPath,
-    open(getStatus = () => 'permission-required', executeKeyboard = async () => null) {
+    open(getStatus = () => 'permission-required', executeKeyboard = async () => null, watchMedia) {
       let controlMode = 'keyboard';
       const mediaController = {
         getStatus,
@@ -59,6 +59,7 @@ async function createHostFixture(
         mediaController,
         clipboard,
         new HostSettingsStore(settingsPath),
+        watchMedia,
       );
       hosts.push(host);
       return host;
@@ -164,6 +165,71 @@ test('remembers each remote access switch without bypassing device-control permi
   assert.equal(last.pointerEnabled, true);
   assert.equal(last.keyboardEnabled, false);
   assert.equal(last.clipboardEnabled, true);
+});
+
+test('publishes changed media state only while a paired remote watches in media keys mode', async (t) => {
+  const { open } = await createHostFixture(t);
+  let emitMediaStatus;
+  let starts = 0;
+  let stops = 0;
+  const host = open(
+    () => 'ready',
+    undefined,
+    (emit) => {
+      emitMediaStatus = emit;
+      starts++;
+      return () => stops++;
+    },
+  );
+  const snapshot = await host.start();
+  const cookie = await pair(snapshot);
+  const address = new URL(snapshot.url);
+  const socketUrl = new URL('/ws', address);
+  socketUrl.protocol = 'ws:';
+  const socket = new WebSocket(socketUrl, { headers: { Cookie: cookie, Origin: address.origin } });
+  t.after(() => socket.terminate());
+  await once(socket, 'open');
+
+  const updates = [];
+  let nextUpdate = Promise.withResolvers();
+  socket.on('message', (data) => {
+    const status = JSON.parse(data.toString());
+    if (status.type === 'media-status') {
+      updates.push(status);
+      nextUpdate.resolve(status);
+      nextUpdate = Promise.withResolvers();
+    }
+  });
+  const off = { type: 'media-status', enabled: false, volume: null, playback: null };
+  const watch = (watching) => socket.send(JSON.stringify({ type: 'watch-media-status', watching }));
+
+  watch(true);
+  assert.deepEqual(await nextUpdate.promise, off);
+  assert.equal(starts, 0);
+  host.selectControlMode('media-keys');
+  assert.deepEqual(await nextUpdate.promise, { ...off, enabled: true });
+  assert.equal(starts, 1);
+
+  const playing = { playback: 'playing', volume: { level: 43, muted: false } };
+  const update = { ...off, ...playing, enabled: true };
+  emitMediaStatus(playing);
+  assert.deepEqual(await nextUpdate.promise, update);
+  const withoutVolume = { ...playing, volume: null };
+  const withoutVolumeUpdate = { ...update, ...withoutVolume };
+  emitMediaStatus(withoutVolume);
+  assert.deepEqual(await nextUpdate.promise, withoutVolumeUpdate);
+  emitMediaStatus(withoutVolume);
+  watch(false);
+  assert.deepEqual(await nextUpdate.promise, off);
+  assert.deepEqual(updates, [off, { ...off, enabled: true }, update, withoutVolumeUpdate, off]);
+  assert.equal(stops, 1);
+
+  watch(true);
+  assert.deepEqual(await nextUpdate.promise, { ...off, enabled: true });
+  assert.equal(starts, 2);
+  host.selectControlMode('keyboard');
+  assert.deepEqual(await nextUpdate.promise, off);
+  assert.equal(stops, 2);
 });
 
 test('revoking keyboard access interrupts pending typing without blocking host requests', async (t) => {

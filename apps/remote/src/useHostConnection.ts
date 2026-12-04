@@ -4,6 +4,7 @@ import {
   isControlResult,
   isKeyboardResult,
   isKeyboardStatus,
+  isMediaStatus,
   isPointerStatus,
 } from '@electremote/protocol';
 import type {
@@ -13,7 +14,9 @@ import type {
   KeyboardRequest,
   KeyboardResult,
   KeyboardStatus,
+  MediaStatus,
   PointerRequest,
+  WatchMediaStatusRequest,
 } from '@electremote/protocol';
 
 export type HostConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'unavailable';
@@ -49,6 +52,7 @@ export interface HostConnection {
   pointerHolding: boolean;
   keyboard: KeyboardStatus | null;
   clipboardEnabled: boolean;
+  mediaStatus: MediaStatus | null;
   sendControl(command: ControlCommand): void;
   sendPointer(request: PointerRequest): void;
   sendKeyboard(action: KeyboardAction): Promise<KeyboardResult>;
@@ -60,7 +64,14 @@ function getWebSocketUrl(): string {
   return url.toString();
 }
 
-export function useHostConnection(): HostConnection {
+function sendMediaWatch(socket: WebSocket | null, watching: boolean): void {
+  if (socket?.readyState === WebSocket.OPEN) {
+    const request: WatchMediaStatusRequest = { type: 'watch-media-status', watching };
+    socket.send(JSON.stringify(request));
+  }
+}
+
+export function useHostConnection(watchingMedia: boolean): HostConnection {
   const [state, setState] = useState<HostConnectionState>('connecting');
   const [pendingCommands, setPendingCommands] = useState<ReadonlySet<ControlCommand>>(
     () => new Set(),
@@ -70,11 +81,22 @@ export function useHostConnection(): HostConnection {
   const [pointerHolding, setPointerHolding] = useState(false);
   const [keyboard, setKeyboard] = useState<KeyboardStatus | null>(null);
   const [clipboardEnabled, setClipboardEnabled] = useState(false);
+  const [mediaStatus, setMediaStatus] = useState<MediaStatus | null>(null);
+  const watchingMediaRef = useRef(watchingMedia);
   const keyboardEnabledRef = useRef(false);
   const pendingKeyboardRef = useRef<PendingKeyboardRequest | null>(null);
   const pointerEnabledRef = useRef(false);
   const pendingRequestsRef = useRef(new Map<string, PendingRequest>());
   const requestSequenceRef = useRef(0);
+
+  useEffect(() => {
+    watchingMediaRef.current = watchingMedia;
+    const syncMediaWatch = () =>
+      sendMediaWatch(socketRef.current, watchingMedia && !document.hidden);
+    syncMediaWatch();
+    document.addEventListener('visibilitychange', syncMediaWatch);
+    return () => document.removeEventListener('visibilitychange', syncMediaWatch);
+  }, [watchingMedia]);
 
   useEffect(() => {
     let active = true;
@@ -94,6 +116,9 @@ export function useHostConnection(): HostConnection {
       socket.addEventListener('open', () => {
         attempts = 0;
         setState('connected');
+        if (watchingMediaRef.current && !document.hidden) {
+          sendMediaWatch(socket, true);
+        }
       });
 
       socket.addEventListener('close', () => {
@@ -115,6 +140,7 @@ export function useHostConnection(): HostConnection {
         keyboardEnabledRef.current = false;
         setKeyboard(null);
         setClipboardEnabled(false);
+        setMediaStatus(null);
         cancelKeyboardRequest(pendingKeyboardRef.current);
         pendingKeyboardRef.current = null;
 
@@ -144,6 +170,11 @@ export function useHostConnection(): HostConnection {
 
         if (isClipboardStatus(value)) {
           setClipboardEnabled(value.enabled);
+          return;
+        }
+
+        if (isMediaStatus(value)) {
+          setMediaStatus(value);
           return;
         }
 
@@ -288,6 +319,7 @@ export function useHostConnection(): HostConnection {
     pointerHolding,
     keyboard,
     clipboardEnabled,
+    mediaStatus,
     sendControl,
     sendPointer,
     sendKeyboard,

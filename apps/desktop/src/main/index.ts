@@ -1,20 +1,18 @@
 import path from 'node:path';
-import {
-  app,
-  BrowserWindow,
-  clipboard,
-  ipcMain,
-  Menu,
-  MenuItem,
-  nativeImage,
-  screen,
-  Tray,
-} from 'electron';
+import { pathToFileURL } from 'node:url';
+import { app, BrowserWindow, clipboard, Menu, MenuItem, nativeImage, screen, Tray } from 'electron';
+import type { WebContents } from 'electron';
 import { HOST_IPC_CHANNELS, isControlMode, isHostPort } from '../shared/host';
+import type { HostSnapshot } from '../shared/host';
 import { HostServer } from './host-server';
 import { HostSettingsStore } from './host-settings';
 import { getLoginStartup, setLoginStartup } from './login-startup';
 import { MediaController } from './media-controller';
+import { watchSystemMedia } from './system-media';
+
+const rendererUrl = MAIN_WINDOW_VITE_DEV_SERVER_URL
+  ? new URL(MAIN_WINDOW_VITE_DEV_SERVER_URL).href
+  : pathToFileURL(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`)).href;
 
 let mainWindow: BrowserWindow | null = null;
 let hostServer: HostServer | null = null;
@@ -28,62 +26,69 @@ if (!hasSingleInstanceLock) {
   app.quit();
 }
 
-function broadcastHostSnapshot(): void {
-  if (!hostServer) {
-    return;
-  }
-
-  const snapshot = hostServer.getSnapshot();
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(HOST_IPC_CHANNELS.snapshotChanged, snapshot);
+function sendHostSnapshot(snapshot: HostSnapshot): void {
+  const contents = mainWindow?.webContents;
+  if (contents && !contents.isDestroyed() && contents.getURL() === rendererUrl) {
+    contents.send(HOST_IPC_CHANNELS.snapshotChanged, snapshot);
   }
 }
 
-function registerHostIpc(): void {
-  ipcMain.handle(
-    HOST_IPC_CHANNELS.getSnapshot,
-    () => hostServer?.getSnapshot() ?? { status: 'starting' },
-  );
-  ipcMain.handle(
-    HOST_IPC_CHANNELS.refreshInterfaces,
-    () => hostServer?.refreshInterfaces() ?? { status: 'starting' },
-  );
-  ipcMain.handle(HOST_IPC_CHANNELS.selectInterface, (_event, id: unknown) => {
+function registerHostIpc(contents: WebContents): void {
+  function handle(channel: string, listener: (...args: unknown[]) => unknown): void {
+    contents.ipc.handle(channel, (event, ...args: unknown[]) => {
+      const frame = event.senderFrame;
+      if (
+        event.sender !== contents ||
+        !frame ||
+        frame !== contents.mainFrame ||
+        frame.url !== rendererUrl
+      ) {
+        throw new Error('Electremote desktop IPC received an untrusted sender.');
+      }
+      return listener(...args);
+    });
+  }
+
+  handle(HOST_IPC_CHANNELS.getSnapshot, () => hostServer?.getSnapshot() ?? { status: 'starting' });
+  handle(HOST_IPC_CHANNELS.refreshInterfaces, async () => {
+    await hostServer?.refreshInterfaces();
+  });
+  handle(HOST_IPC_CHANNELS.selectInterface, async (id) => {
     if (typeof id !== 'string' || !hostServer) {
       throw new Error('Invalid network interface selection.');
     }
 
-    return hostServer.selectInterface(id);
+    await hostServer.selectInterface(id);
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.selectControlMode, (_event, mode: unknown) => {
+  handle(HOST_IPC_CHANNELS.selectControlMode, (mode) => {
     if (!isControlMode(mode) || !hostServer) {
       throw new Error('Invalid control mode selection.');
     }
 
-    return hostServer.selectControlMode(mode);
+    hostServer.selectControlMode(mode);
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.setPointerEnabled, (_event, enabled: unknown) => {
+  handle(HOST_IPC_CHANNELS.setPointerEnabled, (enabled) => {
     if (typeof enabled !== 'boolean' || !hostServer) {
       throw new Error('Invalid phone touchpad setting.');
     }
 
-    return hostServer.setPointerEnabled(enabled);
+    hostServer.setPointerEnabled(enabled);
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.setKeyboardEnabled, (_event, enabled: unknown) => {
+  handle(HOST_IPC_CHANNELS.setKeyboardEnabled, (enabled) => {
     if (typeof enabled !== 'boolean' || !hostServer) {
       throw new Error('Invalid phone keyboard setting.');
     }
 
-    return hostServer.setKeyboardEnabled(enabled);
+    hostServer.setKeyboardEnabled(enabled);
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.setClipboardEnabled, (_event, enabled: unknown) => {
+  handle(HOST_IPC_CHANNELS.setClipboardEnabled, (enabled) => {
     if (typeof enabled !== 'boolean' || !hostServer) {
       throw new Error('Invalid clipboard sharing setting.');
     }
 
-    return hostServer.setClipboardEnabled(enabled);
+    hostServer.setClipboardEnabled(enabled);
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.copyUrl, async () => {
+  handle(HOST_IPC_CHANNELS.copyUrl, async () => {
     const snapshot = hostServer?.getSnapshot();
     if (snapshot?.status !== 'online' || snapshot.localOnly) {
       return false;
@@ -92,7 +97,7 @@ function registerHostIpc(): void {
     await clipboard.writeText(snapshot.url);
     return true;
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.copyPairingUrl, async () => {
+  handle(HOST_IPC_CHANNELS.copyPairingUrl, async () => {
     const snapshot = hostServer?.getSnapshot();
     if (snapshot?.status !== 'online' || snapshot.localOnly) {
       return false;
@@ -101,20 +106,21 @@ function registerHostIpc(): void {
     await clipboard.writeText(snapshot.pairingUrl);
     return true;
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.changePort, (_event, port: unknown) => {
+  handle(HOST_IPC_CHANNELS.changePort, async (port) => {
     if (!isHostPort(port) || !hostServer) {
       throw new Error('Enter a port between 1024 and 65535.');
     }
-    return hostServer.changePort(port);
+    const snapshot = await hostServer.changePort(port);
+    return snapshot.status === 'online' ? snapshot.port : null;
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.resetPairedDevices, () => {
+  handle(HOST_IPC_CHANNELS.resetPairedDevices, () => {
     if (!hostServer) {
       throw new Error('The host is unavailable.');
     }
-    return hostServer.resetPairedDevices();
+    hostServer.resetPairedDevices();
   });
-  ipcMain.handle(HOST_IPC_CHANNELS.getLoginStartup, () => getLoginStartup(app));
-  ipcMain.handle(HOST_IPC_CHANNELS.setLoginStartup, (_event, enabled: unknown) => {
+  handle(HOST_IPC_CHANNELS.getLoginStartup, () => getLoginStartup(app));
+  handle(HOST_IPC_CHANNELS.setLoginStartup, (enabled) => {
     if (typeof enabled !== 'boolean') {
       throw new Error('Invalid start at login setting.');
     }
@@ -175,23 +181,19 @@ function createMainWindow(): void {
     mainWindow?.show();
   });
 
-  if (process.platform === 'darwin') {
-    mainWindow.on('focus', () => hostServer?.refreshControlStatus());
-  }
-
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    void mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-  } else {
-    void mainWindow.loadFile(
-      path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
-    );
-  }
+  const contents = mainWindow.webContents;
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', (event) => {
+    if (event.url !== rendererUrl) {
+      event.preventDefault();
+    }
+  });
+  registerHostIpc(contents);
+  void mainWindow.loadURL(rendererUrl);
 }
 
 function showMainWindow(): void {
@@ -207,7 +209,6 @@ function showMainWindow(): void {
     mainWindow.restore();
   }
   mainWindow.show();
-  mainWindow.focus();
 }
 
 function createTray(): void {
@@ -259,6 +260,19 @@ if (hasSingleInstanceLock) {
   void app.whenReady().then(() => {
     const mediaController = new MediaController(getPackagedRobotBinaryPath());
     mediaController.initialize();
+
+    if (process.platform === 'win32') {
+      // RobotJS caches the virtual desktop bounds used for pointer movement.
+      const refreshPointerScreenMetrics = () => mediaController.refreshPointerScreenMetrics();
+      screen.on('display-added', refreshPointerScreenMetrics);
+      screen.on('display-removed', refreshPointerScreenMetrics);
+      screen.on('display-metrics-changed', (_event, _display, changedMetrics) => {
+        if (changedMetrics.some((metric) => metric !== 'workArea')) {
+          refreshPointerScreenMetrics();
+        }
+      });
+    }
+
     const hostSettings = new HostSettingsStore(
       path.join(app.getPath('userData'), 'host-settings.json'),
     );
@@ -275,9 +289,17 @@ if (hasSingleInstanceLock) {
         canAccess: () => !usesWaylandClipboard || mainWindow?.isFocused() === true,
       },
       hostSettings,
+      (update) =>
+        watchSystemMedia(
+          path.join(
+            app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources'),
+            'media-status',
+          ),
+          update,
+        ),
     );
     hostServer.subscribe((snapshot) => {
-      broadcastHostSnapshot();
+      sendHostSnapshot(snapshot);
       if (snapshot.status === 'error') {
         console.error(`Host failed to start: ${snapshot.message}`);
       }
@@ -285,7 +307,6 @@ if (hasSingleInstanceLock) {
         console.info(`Remote available at ${snapshot.url} (${snapshot.connectionCount} connected)`);
       }
     });
-    registerHostIpc();
     createMainWindow();
     createTray();
     void hostServer.start();
