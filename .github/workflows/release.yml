@@ -234,11 +234,16 @@ jobs:
             exit 1
           fi
           sha256sum -- "${assets[@]}" > SHA256SUMS
-      - name: Create release warnings and platform notes
+      - name: Prepare release notes
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          if [[ -f "docs/releases/$RELEASE_TAG.md" ]]; then
+            cp "docs/releases/$RELEASE_TAG.md" release-notes.md
+            exit 0
+          fi
+
           {
             printf '%s\n' '> [!WARNING]'
             printf '> The macOS builds are not Developer ID signed or notarized, and the Windows build is not Authenticode signed. See the [installation instructions](https://github.com/%s/blob/%s/docs/DISTRIBUTION.md) for Gatekeeper and SmartScreen warnings.\n' "$GITHUB_REPOSITORY" "$RELEASE_TAG"
